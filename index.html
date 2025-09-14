@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Health Risk Dashboard</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background-color: #f4f7f9;
+            display: flex;
+            gap: 20px;
+        }
+        #sidebar {
+            width: 350px;
+            background: #fff;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+        #map-container {
+            flex-grow: 1;
+            background: #fff;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+        #map {
+            height: 600px;
+            border-radius: 8px;
+        }
+        h1, h2 {
+            color: #333;
+            border-bottom: 2px solid #eee;
+            padding-bottom: 10px;
+        }
+        form label, form input, form select, form button {
+            display: block;
+            width: 100%;
+            margin-bottom: 10px;
+        }
+        input, select {
+            padding: 8px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+        }
+        button {
+            background-color: #007bff;
+            color: white;
+            padding: 10px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+        }
+        button:hover {
+            background-color: #0056b3;
+        }
+        .risk-info {
+            margin-top: 20px;
+        }
+        .risk-status {
+            font-size: 1.2em;
+            font-weight: bold;
+            text-align: center;
+            padding: 10px;
+            border-radius: 4px;
+        }
+        .low { background-color: #d4edda; color: #155724; }
+        .medium { background-color: #fff3cd; color: #856404; }
+        .high { background-color: #f8d7da; color: #721c24; }
+        ul {
+            list-style-type: none;
+            padding-left: 0;
+        }
+        .chatbot-container {
+            margin-top: 20px;
+            border-top: 2px solid #eee;
+            padding-top: 20px;
+        }
+        #chat-log {
+            height: 150px;
+            border: 1px solid #ccc;
+            padding: 10px;
+            overflow-y: scroll;
+            margin-bottom: 10px;
+            border-radius: 4px;
+        }
+        #chat-input {
+            width: calc(100% - 22px);
+            padding: 10px;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="sidebar">
+        <h1>Health Risk Dashboard</h1>
+        
+        <h2>Official Data Entry</h2>
+        <form id="data-form">
+            <label for="location">Location:</label>
+            <select id="location" required>
+                <option value="">--Select Location--</option>
+                <option value="Mumbai">Mumbai</option>
+                <option value="Delhi">Delhi</option>
+                <option value="Bangalore">Bangalore</option>
+            </select>
+
+            <label for="cases">Reported Cases (e.g., Dengue):</label>
+            <input type="number" id="cases" value="0" min="0" required>
+
+            <label for="sanitation">Sanitation Score (1-10):</label>
+            <input type="number" id="sanitation" value="5" min="1" max="10" required>
+
+            <button type="submit">Submit Data</button>
+        </form>
+
+        <div class="risk-info" id="risk-info">
+            <h2>Risk Assessment</h2>
+            <div id="risk-status" class="risk-status"></div>
+            <h3>Preventive Suggestions</h3>
+            <ul id="suggestions-list"></ul>
+        </div>
+
+        <div class="chatbot-container">
+            <h2>Health Assistant Chatbot</h2>
+            <div id="chat-log"></div>
+            <input type="text" id="chat-input" placeholder="Ask a health question...">
+        </div>
+    </div>
+    
+    <div id="map-container">
+        <h2>Risk Zone Map</h2>
+        <div id="map"></div>
+    </div>
+
+    <script>
+        // Initialize Map
+        const map = L.map('map').setView([20.5937, 78.9629], 5); // Center on India
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            maxZoom: 19,
+            attribution: '© OpenStreetMap'
+        }).addTo(map);
+
+        // WHO Standards
+        const whoStandards = {
+            high: { cases: 50, sanitation: 3 },
+            medium: { cases: 20, sanitation: 6 },
+            low: { cases: 0, sanitation: 10 }
+        };
+
+        // Dummy data and map markers
+        const locations = {
+            Mumbai: { lat: 19.0760, lon: 72.8777, marker: null },
+            Delhi: { lat: 28.7041, lon: 77.1025, marker: null },
+            Bangalore: { lat: 12.9716, lon: 77.5946, marker: null }
+        };
+
+        const form = document.getElementById('data-form');
+        const riskStatusDiv = document.getElementById('risk-status');
+        const suggestionsList = document.getElementById('suggestions-list');
+        const chatLog = document.getElementById('chat-log');
+        const chatInput = document.getElementById('chat-input');
+        
+        // Function to update map and risk display
+        function updateDashboard(locationName, cases, sanitation) {
+            let riskLevel = 'low';
+            let suggestions = ['Maintain current health and sanitation practices.'];
+
+            if (cases > whoStandards.high.cases || sanitation <= whoStandards.high.sanitation) {
+                riskLevel = 'high';
+                suggestions = [
+                    'Increase sanitation and waste management efforts.',
+                    'Distribute medical supplies and awareness kits.',
+                    'Mobilize health workers for on-ground surveys.',
+                    'Advise public to take precautions like using mosquito nets.'
+                ];
+            } else if (cases > whoStandards.medium.cases || sanitation <= whoStandards.medium.sanitation) {
+                riskLevel = 'medium';
+                suggestions = [
+                    'Enhance local sanitation drives.',
+                    'Start public health awareness campaigns.',
+                    'Monitor the situation closely for any escalation.'
+                ];
+            }
+
+            // Update UI
+            riskStatusDiv.textContent = `Risk Level: ${riskLevel.toUpperCase()}`;
+            riskStatusDiv.className = `risk-status ${riskLevel}`;
+            
+            suggestionsList.innerHTML = suggestions.map(s => `<li>• ${s}</li>`).join('');
+
+            // Update map marker
+            const loc = locations[locationName];
+            if (loc.marker) {
+                map.removeLayer(loc.marker);
+            }
+            const color = riskLevel === 'high' ? 'red' : (riskLevel === 'medium' ? 'orange' : 'green');
+            loc.marker = L.circleMarker([loc.lat, loc.lon], {
+                radius: 10,
+                fillColor: color,
+                color: '#000',
+                weight: 1,
+                opacity: 1,
+                fillOpacity: 0.8
+            }).addTo(map).bindPopup(`<b>${locationName}</b><br>Cases: ${cases}<br>Sanitation: ${sanitation}<br>Risk: ${riskLevel.toUpperCase()}`);
+
+            map.setView([loc.lat, loc.lon], 12);
+        }
+
+        // Handle form submission
+        form.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const location = document.getElementById('location').value;
+            const cases = parseInt(document.getElementById('cases').value);
+            const sanitation = parseInt(document.getElementById('sanitation').value);
+            
+            updateDashboard(location, cases, sanitation);
+        });
+
+        // Chatbot logic (simple Q&A)
+        chatInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                const userMessage = chatInput.value.toLowerCase().trim();
+                if (userMessage === '') return;
+                
+                chatLog.innerHTML += `<div><b>You:</b> ${userMessage}</div>`;
+                
+                let botResponse = "Sorry, I can only answer basic questions. Try asking about 'dengue symptoms' or 'how to prevent flu'.";
+                
+                if (userMessage.includes('dengue symptoms')) {
+                    botResponse = "High fever, severe headache, muscle and joint pain, and skin rash are common symptoms of Dengue.";
+                } else if (userMessage.includes('prevent flu')) {
+                    botResponse = "Wash your hands frequently, get vaccinated, avoid touching your face, and cover your mouth when you cough or sneeze.";
+                } else if (userMessage.includes('hello') || userMessage.includes('hi')) {
+                    botResponse = "Hello! How can I assist you with your health query?";
+                }
+                
+                setTimeout(() => {
+                    chatLog.innerHTML += `<div><b>Bot:</b> ${botResponse}</div>`;
+                    chatLog.scrollTop = chatLog.scrollHeight;
+                }, 500);
+                
+                chatInput.value = '';
+            }
+        });
+
+    </script>
+
+</body>
+</html>
